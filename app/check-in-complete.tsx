@@ -1,6 +1,6 @@
 import { Redirect, router } from "expo-router";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, View } from "react-native";
+import { ActivityIndicator, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Feather } from "@/components/icon";
 import { Button } from "@/components/ui/button";
@@ -10,8 +10,7 @@ import { formatFullDate } from "@/lib/dates";
 import { fetchTodayCheckInStatus } from "@/lib/family-api";
 
 export default function CheckInCompleteScreen() {
-  const { session, signOut } = useAuth();
-  const [signingOut, setSigningOut] = useState(false);
+  const { session } = useAuth();
   const [isConcern, setIsConcern] = useState(false);
   const [loadingStatus, setLoadingStatus] = useState(true);
 
@@ -26,11 +25,6 @@ export default function CheckInCompleteScreen() {
     return <Redirect href="/" />;
   }
 
-  async function handleSignOut() {
-    setSigningOut(true);
-    await signOut();
-  }
-
   if (loadingStatus) {
     return (
       <SafeAreaView className="flex-1 items-center justify-center bg-background">
@@ -41,19 +35,6 @@ export default function CheckInCompleteScreen() {
 
   return (
     <SafeAreaView className="flex-1 bg-background">
-      <View className="flex-row items-center justify-end px-4 pt-2">
-        <Pressable
-          onPress={handleSignOut}
-          disabled={signingOut}
-          accessibilityRole="button"
-          hitSlop={12}
-          className="rounded-full px-3 py-2 active:bg-accent"
-        >
-          <Text variant="muted" className="text-base">
-            {signingOut ? "Logging Out..." : "Log Out"}
-          </Text>
-        </Pressable>
-      </View>
       <View className="flex-1 items-center justify-center gap-4 px-8">
         <View
           className={

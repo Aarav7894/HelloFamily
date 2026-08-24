@@ -324,6 +324,10 @@ export type Database = {
           adult_child_id: string;
         }[];
       };
+      register_push_token: {
+        Args: { p_platform: string; p_token: string };
+        Returns: undefined;
+      };
     };
     Enums: {
       checkin_status: "completed" | "concern" | "missed";

@@ -30,7 +30,7 @@ Detailed rules live in `.claude/rules/`. When adding, updating, or deleting a ru
 **One job**: help families know an older loved one is okay every day, through a daily check-in.
 
 - **Older adult**: creates an account only via an invite link, answers 3 fixed-choice daily reflection questions, gets one daily reminder notification.
-- **Adult child**: creates an account directly (email/password), invites an older adult by link, sees only a **derived status** per day (Everything's okay / May need support / Missed check-in / Check-in pending) for each connected older adult — **never** the raw answers. Intended to eventually receive push notifications for completed/concern/missed check-ins (not yet built — see PROJECT_STATUS.md).
+- **Adult child**: creates an account directly (email/password), invites an older adult by link, sees only a **derived status** per day (Everything's okay / May need support / Missed check-in / Check-in pending) for each connected older adult — **never** the raw answers. Receives push notifications for completed/concern check-ins (see "Push notifications" below); missed-check-in alerts are not yet built — see PROJECT_STATUS.md.
 - Platform: iOS app (primary product) + a simple marketing website (`hellofamilyapp.com`, not part of this repo) linking to the app.
 
 ### Confirmed MVP scope
@@ -94,7 +94,7 @@ Supabase Postgres, RLS enabled on every table. Source of truth is `supabase/migr
 | `check_ins` | The older adult's **private** daily answers (`feeling`, `physically_okay`, `normal_activities`) + a **generated** `concern_detected` column: `feeling = 'not_good' OR physically_okay = 'no' OR normal_activities = 'no'`. One row per older adult per day. Immutable — insert only, no update/delete from the client. | Only the older adult, their own rows. Adult children have **no access at all**. |
 | `daily_statuses` | The **shareable** derived status (`completed`/`concern`/`missed`) + `completed_at`. One row per older adult per day, created only by the `on_check_in_created` trigger. "Pending" is a UI-only concept — no row for today = pending; there is no `pending` value in the enum. | The older adult (own rows), or a connected adult_child. |
 | `notification_preferences` | One row per user (created at signup). `daily_reminder_enabled`, `daily_reminder_time`, a cutoff time, and alert toggles. Now used by `lib/notifications.ts` for the older adult's local reminder. | Own row only. |
-| `push_tokens` | Zero or more Expo push tokens per user. **Not yet used** — needed for the remote push feature (adult-child alerts). | Own rows only. |
+| `push_tokens` | Zero or more Expo push tokens per user. Written only via the `register_push_token()` RPC (never a raw client upsert — see RPCs below). Used by the `notify-checkin` Edge Function to push completed/concern check-in alerts to adult children. | Own rows only. |
 
 ### Enums
 
@@ -105,14 +105,23 @@ Supabase Postgres, RLS enabled on every table. Source of truth is `supabase/migr
 - `on_auth_user_created` (on `auth.users`) → creates matching `profiles` + `notification_preferences` rows from signup metadata.
 - `on_check_in_created` (on `check_ins`) → creates the matching `daily_statuses` row (`concern` if `concern_detected`, else `completed`).
 - `*_set_updated_at` on `profiles`/`notification_preferences`/`push_tokens`.
+- `checkin_status_notify` (on `daily_statuses`, AFTER INSERT, `WHEN (new.status in ('completed','concern'))`) → `public.notify_checkin_status()` fires an async `net.http_post` (pg_net) to the `notify-checkin` Edge Function. See "Push notifications" below.
 
 Two `SECURITY DEFINER` helper functions in a `private` schema (`private.are_connected`, `private.is_connected_adult_child`) let RLS policies check connection status without granting direct access to `family_connections`.
 
-### RPCs (`supabase/migrations/20260812050147_create_invite_functions.sql`)
+### RPCs (`supabase/migrations/20260812050147_create_invite_functions.sql`, `20260823192737_push_tokens_and_checkin_notify.sql`)
 
 - `public.create_invite(p_contact text default null)` — verifies caller is `adult_child`, generates a token, stores only its hash, returns the plaintext token **exactly once**.
 - `public.redeem_invite(p_token text)` — verifies caller is `older_adult`, validates the token (`pending`, not expired, row-locked), inserts `family_connections`, marks the invite `accepted`.
-- Both `set search_path = ''` with fully-qualified names, `revoke`d from `PUBLIC`, granted only to `authenticated`.
+- `public.register_push_token(p_token text, p_platform text)` — upserts into `push_tokens` on conflict `(expo_push_token)`, always setting `user_id = auth.uid()`. Client calls this instead of a raw upsert because the same physical token can already belong to a different user (reused simulator/device, or another family member signing into a shared device) — a raw client upsert would fail RLS's ownership check on that UPDATE path.
+- All `set search_path = ''` with fully-qualified names, `revoke`d from `PUBLIC`, granted only to `authenticated`.
+
+### Push notifications (`supabase/functions/notify-checkin/`, `lib/notifications.ts`, `lib/family-api.ts`)
+
+- **Registration**: `app/(tabs)/_layout.tsx` (adult_child only) calls `registerForPushNotifications()` (`lib/notifications.ts` — requests permission, calls `getExpoPushTokenAsync({ projectId })` using the EAS `projectId` from `app.config.js`, wrapped in try/catch that returns `null` on any failure) then `registerPushToken()` (`lib/family-api.ts` → `register_push_token` RPC). **Cannot be exercised on the iOS Simulator at all** — Expo does not support real push tokens there; this must degrade silently, never throw, during normal Simulator-based dev.
+- **Delivery**: the `checkin_status_notify` trigger calls the `notify-checkin` Edge Function, which does **not** trust the webhook payload's contents — it re-fetches the `daily_statuses` row by id with its own service-role client before doing anything (defense against a spoofed call to the function's public URL), then looks up connected adult_child(s), filters by their `notification_preferences` alert toggles, and posts to Expo's push API (`https://exp.host/--/api/v2/push/send`). Tokens Expo reports as `DeviceNotRegistered` are marked `push_tokens.active = false`.
+- **Scope**: only `completed`/`concern` statuses trigger a push (fired the moment a check-in is submitted). "Missed" check-in alerts are a separate, not-yet-built feature (needs a scheduled job to create `missed` `daily_statuses` rows in the first place — no code path does that yet).
+- Deploy changes to the function with `npx supabase functions deploy notify-checkin --project-ref curtqahakfbfucrnsler` — there's no local Docker loop, so this repo's only Edge Function is always tested live against the remote project (`curl` the deployed URL directly, or check `npx supabase functions logs notify-checkin --project-ref curtqahakfbfucrnsler`).
 
 ### Environment / secrets
 

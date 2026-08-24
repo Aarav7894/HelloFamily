@@ -4,8 +4,9 @@
 > knowledge (product scope, architecture, schema, conventions) lives in
 > [CLAUDE.md](CLAUDE.md) instead — don't duplicate it here.
 
-**Last updated**: 2026-08-20, after verifying the Expo notifications native
-module fix on the iOS Simulator.
+**Last updated**: 2026-08-23, after building and deploying push notifications
+for completed/concern check-ins (server-side fully verified; client-side
+registration awaits a physical-device test — see "Exact next steps").
 
 ## Completed so far
 
@@ -20,11 +21,29 @@ module fix on the iOS Simulator.
 - **Daily Check-In form rebuilt**: numbered steps, a single-container segmented answer control (`components/segmented-choice.tsx`) instead of three separate boxes, fits one screen with no scrolling.
 - **Invite delivery reworked**: no generic share sheet — "Send Invite via Mail"/"Send Invite via Message" open Mail/Messages directly with the link pre-filled; a failed send now deletes the just-created invite instead of leaving an orphaned row; pending invites can be deleted individually or all at once.
 - **`profiles.phone_number`** column added (migration `20260813135758_add_profiles_phone_number.sql`), collected at invite redemption, used for the Family tab's Call/Message buttons.
-- **The older adult's daily check-in reminder notification** (this session) — see "Just completed" below for full detail.
-- **Migration history fully backfilled and in sync with remote** (6 migrations, `npx supabase migration list` confirms local == remote for all).
+- **The older adult's daily check-in reminder notification** — see PROJECT_STATUS history for full detail; `lib/notifications.ts`'s `syncDailyCheckInReminder`.
+- **Push notifications for completed/concern check-ins, adult_child side** (this session) — see "Just completed" below.
+- **Migration history fully backfilled and in sync with remote** (8 migrations, `npx supabase migration list` confirms local == remote for all).
 - **Generated TypeScript types** wired into the Supabase client (`src/types/database.types.ts`, `createClient<Database>(...)`).
 
-## Just completed this session: local daily reminder notification
+## Just completed this session: push notifications for completed/concern check-ins
+
+Implements the biggest remaining MVP gap: the adult child now gets a push the
+moment a connected older adult's check-in resolves to `completed` or
+`concern`. "Missed" check-in alerts are still not built (needs a separate
+scheduled job that doesn't exist yet — see "Unfinished work" below).
+
+- **Migration** `supabase/migrations/20260823192737_push_tokens_and_checkin_notify.sql`:
+  - `public.register_push_token(p_token, p_platform)` — SECURITY DEFINER RPC the client calls instead of a raw `push_tokens` upsert (a raw upsert can hit an RLS ownership conflict if the same physical token was previously registered to a different user — common in dev when reusing a simulator/device across test accounts).
+  - `checkin_status_notify` trigger on `daily_statuses` AFTER INSERT (`WHEN status in ('completed','concern')`) → `public.notify_checkin_status()` → `net.http_post` (pg_net) to the Edge Function below. Note: this project's remote database does **not** have the `supabase_functions` convenience schema, so the trigger calls `net.http_post` directly rather than through `supabase_functions.http_request`.
+  - `create extension if not exists pg_net;` — newly enabled on this project.
+- **New Edge Function** `supabase/functions/notify-checkin/index.ts` (first Edge Function in this repo) — re-fetches the `daily_statuses` row by id with a service-role client (does not trust the webhook payload's contents, so a spoofed call to the function's public URL can't fabricate a notification), looks up connected adult_child(s), filters by their `notification_preferences` alert toggles, fetches their active `push_tokens`, and posts to Expo's push API in batches of 100. Marks tokens Expo reports as `DeviceNotRegistered` inactive.
+- **Client**: `lib/notifications.ts` — new `registerForPushNotifications()` (permission + `getExpoPushTokenAsync({ projectId })`, wrapped in try/catch — cannot be exercised on the Simulator at all, must degrade silently). `lib/family-api.ts` — new `registerPushToken()` wrapping the RPC. `app/(tabs)/_layout.tsx` — new `useEffect` calling both for `adult_child` sessions, mirroring the existing older-adult reminder-sync effect.
+- **`tsconfig.json`** — added `"exclude": ["supabase/functions/**/*"]`. This is the first Edge Function in the repo; without the exclude, `tsc` tried to type-check Deno's `jsr:` imports and globals against the RN/Node project and failed.
+- **Verified so far**: `pnpm typecheck`/`pnpm lint` clean. Migration applied to the linked remote project and confirmed via direct SQL (`register_push_token` and `notify_checkin_status` functions exist, `checkin_status_notify` trigger exists on `daily_statuses`). Edge Function deployed and smoke-tested live with `curl` against three payloads (a real completed/concern row id, a nonexistent id, a wrong-table payload) — each returned the expected `{"skipped": "..."}` / send-attempt response.
+- **Not yet verified**: actual client-side token registration and end-to-end push delivery — both require a physical iPhone (Expo does not support real push tokens on the iOS Simulator at all). See "Exact next steps."
+
+## Earlier: the older adult's local daily reminder notification
 
 - `lib/notifications.ts` (new) — `syncDailyCheckInReminder(enabled, time)`: cancels any existing scheduled reminder, and if enabled, requests notification permission and schedules a repeating daily local notification at the given time via `expo-notifications`.
 - `app/(checkin-tabs)/_layout.tsx` — calls `fetchNotificationPreferences()` then `syncDailyCheckInReminder(...)` in a `useEffect`, for `older_adult` sessions only.
@@ -64,29 +83,29 @@ JavaScript packages before running the app.
 
 In priority order (also see CLAUDE.md's "Confirmed MVP scope" — this list is what's left of it):
 
-1. **Remote push notifications for the adult child** (completed / concern / missed check-in alerts) — the biggest remaining MVP gap. Needs, roughly:
-   - Expo push token registration on the client, stored into `push_tokens` (currently unused).
-   - A Supabase Database Webhook on `daily_statuses` insert → a Supabase Edge Function that sends the push via Expo's push API.
-   - A separate scheduled process (Supabase Cron / Edge Function on a schedule) to create `missed` `daily_statuses` rows after a cutoff time — no client code path should ever create a `missed` row itself.
-   - **Cannot be verified in the iOS Simulator at all** — no real APNs delivery. Requires a real device and a paid Apple Developer push profile.
-2. **Re-enable email confirmation** in the Supabase dashboard before shipping (see "Temporary testing settings" below).
-3. **Tighten client-side email validation** back to a real pattern in `app/sign-up.tsx` and `app/invite/[token].tsx` (currently loosened for testing with placeholder addresses).
-4. **Invite management**: no revoke-invite UI beyond delete, no resend/regenerate for an expired invite, no expiry countdown shown to the user.
-5. **Universal links**: current deep link is a custom scheme (`hello-family://invite/<token>`), which only works if the app is already installed. A public launch needs `https://hellofamilyapp.com/invite/...` + Associated Domains + a hosted `apple-app-site-association`.
-6. **Finish `docs/supabase-project-settings.md`** with the remaining dashboard-only values (site URL, JWT expiry, enabled auth providers).
-7. Regenerate `docs/database-schema.md` from the live schema (see Unresolved Issues #2) — low priority, informational only.
+1. **Verify push notifications on a real device** (built this session, server-side verified, client-side/end-to-end not yet) — sign in as `adult_child` on a physical iPhone, confirm a `push_tokens` row appears, then submit real `completed` and `concern` check-ins as the connected `older_adult` and confirm both arrive. See "Exact next steps."
+2. **Missed check-in alerts** — still needs a separate scheduled process (Supabase Cron / Edge Function on a schedule) to create `missed` `daily_statuses` rows after the cutoff time in the first place; no client code path should ever create a `missed` row itself. The `notification_preferences.missed_alert_enabled` column and the push-delivery Edge Function's plumbing are ready for this, but nothing writes a `missed` status yet.
+3. **Re-enable email confirmation** in the Supabase dashboard before shipping (see "Temporary testing settings" below).
+4. **Tighten client-side email validation** back to a real pattern in `app/sign-up.tsx` and `app/invite/[token].tsx` (currently loosened for testing with placeholder addresses).
+5. **Invite management**: no revoke-invite UI beyond delete, no resend/regenerate for an expired invite, no expiry countdown shown to the user.
+6. **Universal links**: current deep link is a custom scheme (`hello-family://invite/<token>`), which only works if the app is already installed. A public launch needs `https://hellofamilyapp.com/invite/...` + Associated Domains + a hosted `apple-app-site-association`.
+7. **Finish `docs/supabase-project-settings.md`** with the remaining dashboard-only values (site URL, JWT expiry, enabled auth providers).
+8. **Settings UI for alert preferences**: `notification_preferences.completed_alert_enabled`/`concern_alert_enabled` have no toggle UI (Settings tab is still just Log Out) — deliberately deferred when push notifications were built, defaults are both `true`.
+9. Regenerate `docs/database-schema.md` from the live schema (see Unresolved Issues #2) — low priority, informational only.
 
 ## Files recently changed (this session)
 
-- `lib/notifications.ts` — **new**. Local daily reminder scheduling.
-- `app/(checkin-tabs)/_layout.tsx` — calls the new sync function for older_adult sessions.
-- `lib/family-api.ts` — added `fetchNotificationPreferences`.
-- `app.config.js` — added the `expo-notifications` config plugin.
-- `package.json`, `pnpm-lock.yaml` — added `expo-notifications` dependency.
-- `CLAUDE.md` — split into stable long-term doc + this file; corrected several stale route references (`/dashboard` → `/family`, `app/check-in.tsx` → `app/(checkin-tabs)/check-in.tsx`, removed references to the deleted `lib/app-state.tsx`).
-- `PROJECT_STATUS.md` — **new** (this file).
+- `supabase/migrations/20260823192737_push_tokens_and_checkin_notify.sql` — **new**. `register_push_token` RPC + `checkin_status_notify` trigger/function + `pg_net` extension. Applied to the linked remote project.
+- `supabase/functions/notify-checkin/index.ts` — **new**. First Edge Function in this repo. Deployed to the remote project.
+- `src/types/database.types.ts` — regenerated from the updated schema.
+- `lib/notifications.ts` — added `registerForPushNotifications()`.
+- `lib/family-api.ts` — added `registerPushToken()`.
+- `app/(tabs)/_layout.tsx` — new `useEffect` registering push for `adult_child` sessions.
+- `tsconfig.json` — added `"exclude": ["supabase/functions/**/*"]` (Deno code can't be type-checked by the RN/Node `tsc` config).
+- `CLAUDE.md` — documented the new RPC, trigger, and push-notification architecture.
+- `PROJECT_STATUS.md` — this update.
 
-Everything above is committed — see the commit this handoff was written in for the exact diff.
+Not yet committed — see the user before committing/pushing (per this project's git rules).
 
 ## Temporary testing settings — must revisit before shipping
 
@@ -103,10 +122,10 @@ Everything above is committed — see the commit this handoff was written in for
 - **Do not weaken the `check_ins`/`daily_statuses` privacy split** (adult_child must never read raw check-in answers).
 - **Do not hand-edit anything under `ios/` or `android/`** — both are gitignored and fully regenerated by `expo prebuild`/`expo run:ios` from `app.config.js`. Any native-facing change (plugins, entitlements) belongs in `app.config.js`.
 - **Do not run `supabase db pull`/`db dump`/`db diff`** — Docker isn't installed on this machine and these commands require it. Use `supabase db query --linked` for schema introspection instead.
-- **Do not push to a remote or open a PR** without first setting one up with the user — none exists today.
+- **Do not push to `origin` or open a PR** without confirming with the user first — the remote exists (`git@github.com:Aarav7894/HelloFamily.git`) but an existing remote isn't standing authorization for every push.
 
 ## Exact next steps (priority order)
 
-1. Design the remote-push Edge Function + Database Webhook + push-token-registration flow, get the user's explicit sign-off on any schema change, then implement it.
-2. Verify Expo token registration and notification delivery on a physical iPhone using the Lumos Fellows Apple Developer team; the Simulator only verifies that the native module loads.
-3. Otherwise, work down the "Unfinished work" list above in order (re-enable email confirmation prep, tighten email validation, invite management UI, universal links, finish `docs/supabase-project-settings.md`).
+1. **Verify push notifications end-to-end on a physical iPhone** (server-side is already deployed and smoke-tested): sign in as an `adult_child` test account on the device, confirm `registerForPushNotifications()` yields a token and a row appears in `push_tokens` for that user, then submit a real check-in as the connected `older_adult` (Simulator is fine for that half) that resolves to `completed`, then one that resolves to `concern`, and confirm the push arrives on the device both times with the right title/body.
+2. Build the "missed check-in" scheduled job (see "Unfinished work" #2) as a follow-up — the alert-delivery plumbing is ready, but nothing creates `missed` `daily_statuses` rows yet.
+3. Otherwise, work down the "Unfinished work" list above in order (re-enable email confirmation prep, tighten email validation, invite management UI, universal links, Settings alert toggles, finish `docs/supabase-project-settings.md`).

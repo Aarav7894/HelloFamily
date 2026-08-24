@@ -228,6 +228,8 @@ function MemberCard({ member }: { member: FamilyMember }) {
 function SummaryCard({ members }: { members: FamilyMember[] }) {
   const completedCount = members.filter((m) => m.status === "completed").length;
   const concernCount = members.filter((m) => m.status === "concern").length;
+  const pendingCount = members.filter((m) => m.status === "pending").length;
+  const missedCount = members.filter((m) => m.status === "missed").length;
   const checkedInCount = completedCount + concernCount;
 
   return (
@@ -238,38 +240,58 @@ function SummaryCard({ members }: { members: FamilyMember[] }) {
         </View>
         <View className="flex-1 gap-1">
           <Text className="text-lg font-semibold">
-            {checkedInCount} check-in{checkedInCount === 1 ? "" : "s"} today
+            {checkedInCount} of {members.length} checked in today
           </Text>
-          {checkedInCount > 0 ? (
-            <View className="flex-row items-center gap-3">
-              {completedCount > 0 ? (
-                <View className="flex-row items-center gap-1">
-                  <Feather
-                    name="check-circle"
-                    size={14}
-                    className="text-emerald-600"
-                  />
-                  <Text className="text-sm font-medium text-emerald-700">
-                    {completedCount} all good
-                  </Text>
-                </View>
-              ) : null}
-              {concernCount > 0 ? (
-                <View className="flex-row items-center gap-1">
-                  <Feather
-                    name="alert-circle"
-                    size={14}
-                    className="text-amber-600"
-                  />
-                  <Text className="text-sm font-medium text-amber-700">
-                    {concernCount} needs attention
-                  </Text>
-                </View>
-              ) : null}
-            </View>
-          ) : (
-            <Text variant="muted">No check-ins yet today</Text>
-          )}
+          <View className="flex-row flex-wrap items-center gap-3">
+            {completedCount > 0 ? (
+              <View className="flex-row items-center gap-1">
+                <Feather
+                  name="check-circle"
+                  size={14}
+                  className="text-emerald-600"
+                />
+                <Text className="text-sm font-medium text-emerald-700">
+                  {completedCount} all good
+                </Text>
+              </View>
+            ) : null}
+            {concernCount > 0 ? (
+              <View className="flex-row items-center gap-1">
+                <Feather
+                  name="alert-circle"
+                  size={14}
+                  className="text-amber-600"
+                />
+                <Text className="text-sm font-medium text-amber-700">
+                  {concernCount} needs attention
+                </Text>
+              </View>
+            ) : null}
+            {pendingCount > 0 ? (
+              <View className="flex-row items-center gap-1">
+                <Feather
+                  name="clock"
+                  size={14}
+                  className="text-muted-foreground"
+                />
+                <Text className="text-sm font-medium text-muted-foreground">
+                  {pendingCount} pending
+                </Text>
+              </View>
+            ) : null}
+            {missedCount > 0 ? (
+              <View className="flex-row items-center gap-1">
+                <Feather
+                  name="x-circle"
+                  size={14}
+                  className="text-muted-foreground"
+                />
+                <Text className="text-sm font-medium text-muted-foreground">
+                  {missedCount} missed
+                </Text>
+              </View>
+            ) : null}
+          </View>
         </View>
       </CardContent>
     </Card>

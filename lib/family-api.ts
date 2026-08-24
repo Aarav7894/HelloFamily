@@ -269,6 +269,24 @@ export async function fetchTodayCheckInStatus(): Promise<FamilyStatus | null> {
   return data.status as FamilyStatus;
 }
 
+export async function registerPushToken(
+  token: string,
+  platform: "ios" | "android",
+): Promise<void> {
+  const { error } = await supabase.rpc("register_push_token", {
+    p_token: token,
+    p_platform: platform,
+  });
+  if (error) throw new Error(error.message);
+}
+
+export async function deleteAccount(): Promise<void> {
+  const { error } = await supabase.functions.invoke("delete-account", {
+    method: "POST",
+  });
+  if (error) throw new Error(error.message);
+}
+
 export async function fetchNotificationPreferences(): Promise<NotificationPreferences | null> {
   const userId = await currentUserId();
   if (!userId) return null;

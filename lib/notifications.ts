@@ -1,6 +1,8 @@
+import Constants from "expo-constants";
 import {
   AndroidImportance,
   cancelScheduledNotificationAsync,
+  getExpoPushTokenAsync,
   getPermissionsAsync,
   requestPermissionsAsync,
   SchedulableTriggerInputTypes,
@@ -65,4 +67,34 @@ export async function syncDailyCheckInReminder(
       minute,
     },
   });
+}
+
+export type RegisteredPushToken = {
+  token: string;
+  platform: "ios" | "android";
+};
+
+// Cannot be exercised on the iOS Simulator at all (Expo's own limitation)
+// and must never throw during normal app use — swallow and log instead.
+export async function registerForPushNotifications(): Promise<RegisteredPushToken | null> {
+  try {
+    if (Platform.OS === "android") {
+      await setNotificationChannelAsync("default", {
+        name: "Family alerts",
+        importance: AndroidImportance.DEFAULT,
+      });
+    }
+
+    const granted = await ensurePermissions();
+    if (!granted) return null;
+
+    const projectId = Constants.expoConfig?.extra?.eas?.projectId;
+    if (!projectId) return null;
+
+    const { data: token } = await getExpoPushTokenAsync({ projectId });
+    return { token, platform: Platform.OS === "android" ? "android" : "ios" };
+  } catch (error) {
+    console.warn("registerForPushNotifications failed", error);
+    return null;
+  }
 }
