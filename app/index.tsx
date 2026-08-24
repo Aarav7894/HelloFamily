@@ -13,9 +13,13 @@ import { useAuth } from "@/lib/auth-context";
 import { cn } from "@/lib/utils";
 
 export default function WelcomeScreen() {
-  const { session, profile, loading } = useAuth();
+  const { session, profile, loading, passwordRecovery } = useAuth();
   const { width } = useWindowDimensions();
   const isNarrowScreen = width < 360;
+
+  if (!loading && passwordRecovery) {
+    return <Redirect href="/reset-password" />;
+  }
 
   if (!loading && session && profile) {
     if (profile.role === "adult_child") return <Redirect href="/family" />;

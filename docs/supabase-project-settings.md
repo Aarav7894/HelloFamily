@@ -24,7 +24,7 @@
 |---|---|---|
 | Confirm email | **Disabled** | Confirmed in this project's working sessions — turned off deliberately so signup works with placeholder/fake emails during development, without sending real mail. **Must be re-enabled before shipping.** |
 | Site URL | — | Not yet confirmed. Check Authentication → URL Configuration in the dashboard. |
-| Redirect URLs | — | Not yet confirmed. |
+| Redirect URLs | — | Not yet confirmed. **Needs `hello-family://reset-password` added** (Authentication → URL Configuration) for the forgot-password flow's `resetPasswordForEmail` redirect to work — without it, the emailed link falls back to the default Site URL instead of opening the app. |
 | JWT expiry (access token lifetime) | — | Not yet confirmed. Check Authentication → Settings. |
 | Enabled providers | — | Not yet confirmed. Expected: Email only — the app only implements email/password auth. |
 | Rate limits | — | Not yet confirmed / assumed default. |

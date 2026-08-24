@@ -1,7 +1,8 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { Feather } from "@/components/icon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -93,7 +94,18 @@ export default function AcceptInviteScreen() {
 
   return (
     <SafeAreaView className="flex-1 bg-background">
-      <View className="flex-1 gap-6 px-6 pt-10">
+      <View className="flex-row items-center px-2 pt-2">
+        <Pressable
+          onPress={() => router.replace("/login")}
+          hitSlop={12}
+          accessibilityRole="button"
+          accessibilityLabel="Back to log in"
+          className="h-12 w-12 items-center justify-center rounded-full active:bg-accent"
+        >
+          <Feather name="chevron-left" size={28} className="text-foreground" />
+        </Pressable>
+      </View>
+      <View className="flex-1 gap-6 px-6 pt-4">
         <View className="gap-1">
           <Text variant="h1" className="text-left text-3xl">
             You&apos;ve been invited

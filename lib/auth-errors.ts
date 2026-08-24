@@ -9,6 +9,7 @@ const FRIENDLY_MESSAGES: Record<string, string> = {
   weak_password: "Please choose a stronger password.",
   over_request_rate_limit:
     "Too many attempts. Please wait a moment and try again.",
+  same_password: "New password must be different from your current password.",
 };
 
 /** Maps a Supabase auth/query error to a short, user-friendly message. */
@@ -26,6 +27,9 @@ export function getAuthErrorMessage(error: AuthLikeError): string {
   }
   if (/email not confirmed/i.test(message)) {
     return FRIENDLY_MESSAGES.email_not_confirmed;
+  }
+  if (/link.*expired|invalid.*link/i.test(message)) {
+    return "This reset link is invalid or has expired. Request a new one.";
   }
 
   return message || "Something went wrong. Please try again.";

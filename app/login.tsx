@@ -89,6 +89,15 @@ export default function LoginScreen() {
               editable={!submitting}
             />
           </View>
+          <View className="items-end">
+            <Button
+              variant="link"
+              onPress={() => router.push("/forgot-password")}
+              disabled={submitting}
+            >
+              <Text>Forgot password?</Text>
+            </Button>
+          </View>
           {error ? <Text className="text-destructive">{error}</Text> : null}
         </View>
 
