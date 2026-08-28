@@ -11,8 +11,11 @@ module.exports = {
     userInterfaceStyle: "automatic",
     newArchEnabled: true,
     ios: {
-      supportsTablet: true,
+      supportsTablet: false,
       bundleIdentifier: config.bundleIdentifier,
+      config: {
+        usesNonExemptEncryption: false,
+      },
     },
     android: {
       package: config.package,
